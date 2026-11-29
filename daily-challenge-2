@@ -1,0 +1,18 @@
+const express = require('express');
+const app = express();
+app.use(express.json());
+
+let users = [{ id: 1, name: "Benny" }];
+
+app.get('/api/users', (req, res) => res.json(users));
+
+app.post('/api/users', (req, res) => {
+    if (!req.body.name) {
+        return res.status(400).json({ error: "Name is required" });
+    }
+    const newUser = { id: users.length + 1, name: req.body.name };
+    users.push(newUser);
+    res.status(201).json(newUser);
+});
+
+app.listen(3002, () => console.log("Day 2 Server running on port 3002"));
