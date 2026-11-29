@@ -1,0 +1,27 @@
+const express = require('express');
+const app = express();
+app.use(express.json());
+
+const comments = [
+    { id: 1, postId: 1, text: "Great post!" }
+];
+
+// Get comments for a specific post
+app.get('/api/posts/:postId/comments', (req, res) => {
+    const postId = parseInt(req.params.postId);
+    const postComments = comments.filter(c => c.postId === postId);
+    res.json(postComments);
+});
+
+// Add a comment to a post
+app.post('/api/posts/:postId/comments', (req, res) => {
+    const newComment = {
+        id: comments.length + 1,
+        postId: parseInt(req.params.postId),
+        text: req.body.text
+    };
+    comments.push(newComment);
+    res.status(201).json(newComment);
+});
+
+app.listen(3005, () => console.log("Day 5 Server running on port 3005"));
