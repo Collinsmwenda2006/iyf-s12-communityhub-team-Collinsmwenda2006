@@ -1,0 +1,18 @@
+const express = require('express');
+const app = express();
+
+// The Middleware
+function logger(req, res, next) {
+    const start = Date.now();
+    res.on('finish', () => {
+        const duration = Date.now() - start;
+        console.log(`${req.method} ${req.url} - Status: ${res.statusCode} - ${duration}ms`);
+    });
+    next();
+}
+
+app.use(logger); // Use the middleware
+
+app.get('/', (req, res) => res.send("Check the console for the log!"));
+
+app.listen(3004, () => console.log("Day 4 Server running on port 3004"));
