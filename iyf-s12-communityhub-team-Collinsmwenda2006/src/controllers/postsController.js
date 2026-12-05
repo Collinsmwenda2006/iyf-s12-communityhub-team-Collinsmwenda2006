@@ -1,4 +1,5 @@
 const store = require('../data/store');
+const Comment = require('../models/Comment');
 const findPost = require('../utils/findPost');
 
 const MAX_LIMIT = 100;
@@ -71,11 +72,11 @@ const updatePost = (req, res) => {
     res.json(post);
 };
 
-const deletePost = (req, res) => {
+const deletePost = async (req, res) => {
     const post = findPost(req.params.id);
 
+    await Comment.deleteMany({ postId: post.id });
     store.posts.splice(store.posts.indexOf(post), 1);
-    store.comments = store.comments.filter((c) => c.postId !== post.id);
 
     res.status(204).send();
 };

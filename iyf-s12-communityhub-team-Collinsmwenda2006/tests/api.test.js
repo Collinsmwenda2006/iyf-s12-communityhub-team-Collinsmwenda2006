@@ -1,17 +1,36 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+require('dotenv').config({ quiet: true });
+const mongoose = require('mongoose');
 const app = require('../src/app');
+const User = require('../src/models/User');
+const Comment = require('../src/models/Comment');
 
 let server;
 let base;
+const databaseUri = process.env.MONGODB_URI || process.env.MONGO_URI;
 
-before(() => new Promise((resolve) => {
-    server = app.listen(0, () => {
-        base = `http://localhost:${server.address().port}`;
-        resolve();
+before(async () => {
+    if (databaseUri) {
+        await mongoose.connect(databaseUri);
+        await Promise.all([User.init(), Comment.init()]);
+    } else {
+        Comment.deleteMany = async () => ({ deletedCount: 0 });
+    }
+
+    await new Promise((resolve) => {
+        server = app.listen(0, () => {
+            base = `http://localhost:${server.address().port}`;
+            resolve();
+        });
     });
-}));
-after(() => server.close());
+});
+after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+    if (mongoose.connection.readyState !== 0) {
+        await mongoose.disconnect();
+    }
+});
 
 const call = async (method, url, body, headers = {}) => {
     const res = await fetch(base + url, {
@@ -23,6 +42,21 @@ const call = async (method, url, body, headers = {}) => {
     const isJson = res.headers.get('content-type')?.includes('json');
     return { status: res.status, headers: res.headers, body: isJson ? JSON.parse(text) : text };
 };
+
+test('database models validate required fields', async () => {
+    const validUser = new User({ name: 'Collins Mwenda', email: 'COLLINS@example.com' });
+    await assert.doesNotReject(validUser.validate());
+    assert.equal(validUser.email, 'collins@example.com');
+
+    const invalidUser = new User({ name: 'C', email: 'invalid' });
+    await assert.rejects(invalidUser.validate());
+
+    const validComment = new Comment({ postId: 1, author: 'Collins', text: 'Looks good' });
+    await assert.doesNotReject(validComment.validate());
+
+    const invalidComment = new Comment({ postId: 0, author: '', text: ' ' });
+    await assert.rejects(invalidComment.validate());
+});
 
 test('basic routes', async () => {
     for (const url of ['/', '/about', '/api/health', '/api/time']) {
@@ -69,11 +103,16 @@ test('filter, search, sort, pagination', async () => {
     assert.equal((await call('GET', '/api/posts?author=a&author=b')).status, 200);
 });
 
-test('comments', async () => {
+test('comments persist in MongoDB', { skip: !databaseUri && 'Set MONGODB_URI to run persistence tests' }, async () => {
     const url = '/api/posts/2/comments';
-    assert.deepEqual((await call('GET', url)).body, []);
     const added = await call('POST', url, { author: 'Collins', text: 'Nice' });
     assert.equal(added.status, 201);
+    assert.ok(added.body.id);
+    assert.equal(added.body.postId, 2);
+
+    const comments = await call('GET', url);
+    assert.ok(comments.body.some((comment) => comment.id === added.body.id));
+
     // a comment cannot be deleted through a different post
     assert.equal((await call('DELETE', `/api/posts/1/comments/${added.body.id}`)).status, 404);
     assert.equal((await call('DELETE', `${url}/${added.body.id}`)).status, 204);
@@ -81,14 +120,17 @@ test('comments', async () => {
     assert.equal((await call('GET', '/api/posts/999/comments')).status, 404);
 });
 
-test('users', async () => {
-    assert.equal((await call('GET', '/api/users')).body.length, 2);
-    assert.equal((await call('GET', '/api/users/1')).status, 200);
-    assert.equal((await call('GET', '/api/users/999')).status, 404);
-    const user = { name: 'Collins', email: 'collins@example.com' };
-    assert.equal((await call('POST', '/api/users', user)).status, 201);
+test('users persist in MongoDB', { skip: !databaseUri && 'Set MONGODB_URI to run persistence tests' }, async () => {
+    const user = { name: 'Collins', email: `collins-${Date.now()}@example.com` };
+    const created = await call('POST', '/api/users', user);
+
+    assert.equal(created.status, 201);
+    assert.ok(created.body.id);
+    assert.equal(created.body.email, user.email);
+    assert.equal((await call('GET', `/api/users/${created.body.id}`)).status, 200);
     assert.equal((await call('POST', '/api/users', user)).status, 409);
     assert.equal((await call('POST', '/api/users', { name: 'X', email: 'bad' })).status, 400);
+    assert.equal((await call('GET', '/api/users/999')).status, 400);
 });
 
 test('auth and error handling', async () => {

@@ -1,37 +1,46 @@
-const store = require('../data/store');
+const mongoose = require('mongoose');
+const Comment = require('../models/Comment');
 const findPost = require('../utils/findPost');
 const ApiError = require('../utils/ApiError');
 
-const getComments = (req, res) => {
+const serializeComment = (comment) => ({
+    id: comment._id.toString(),
+    postId: comment.postId,
+    author: comment.author,
+    text: comment.text,
+    createdAt: comment.createdAt.toISOString(),
+});
+
+const getComments = async (req, res) => {
     const post = findPost(req.params.id);
-    res.json(store.comments.filter((c) => c.postId === post.id));
+    const comments = await Comment.find({ postId: post.id }).sort({ createdAt: 1 });
+    res.json(comments.map(serializeComment));
 };
 
-const addComment = (req, res) => {
+const addComment = async (req, res) => {
     const post = findPost(req.params.id);
     const { author, text } = req.body;
 
-    const comment = {
-        id: store.nextCommentId++,
+    const comment = await Comment.create({
         postId: post.id,
         author: author.trim(),
         text: text.trim(),
-        createdAt: new Date().toISOString()
-    };
+    });
 
-    store.comments.push(comment);
-    res.status(201).json(comment);
+    res.status(201).json(serializeComment(comment));
 };
 
-const deleteComment = (req, res) => {
+const deleteComment = async (req, res) => {
     const post = findPost(req.params.id);
-    const index = store.comments.findIndex(
-        (c) => c.id === Number(req.params.commentId) && c.postId === post.id
-    );
+    if (!mongoose.isValidObjectId(req.params.commentId)) {
+        throw new ApiError('Comment not found', 404);
+    }
 
-    if (index === -1) throw new ApiError('Comment not found', 404);
-
-    store.comments.splice(index, 1);
+    const comment = await Comment.findOneAndDelete({
+        _id: req.params.commentId,
+        postId: post.id,
+    });
+    if (!comment) throw new ApiError('Comment not found', 404);
     res.status(204).send();
 };
 
